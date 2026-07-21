@@ -565,7 +565,7 @@ Potential future improvements include:
 
 **Ali Fekry Mohamed**
 
-Electronics and Communications Engineering Student
+Digital Transformation AI engineer
 
 GitHub:
 
