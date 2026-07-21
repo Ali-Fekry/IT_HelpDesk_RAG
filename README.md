@@ -18,42 +18,31 @@ This helps reduce hallucinations and allows the assistant to answer questions us
 
 ## 🏗️ System Architecture
 
-The overall RAG pipeline works as follows:
+The system follows a Retrieval-Augmented Generation (RAG) architecture exposed through a FastAPI REST API.
 
-User
-│
-│ HTTP POST /ask
-▼
-FastAPI REST API
-│
-▼
-User Question
-│
-▼
-Embedding Model
-(nomic-embed-text)
-│
-▼
-ChromaDB Vector Database
-│
-▼
-Top-K Relevant Document Chunks
-│
-▼
-Prompt Builder
-│
-├── User Question
-│
-└── Retrieved Context
-│
-▼
-Qwen 2.5 1.5B LLM
-│
-▼
-Generated Answer
-│
-▼
-FastAPI JSON Response
+When a user submits a question, the system converts the question into an embedding and performs a semantic similarity search against the document embeddings stored in ChromaDB. The retrieved Top-K document chunks are then combined with the original question to build a prompt for the Qwen 2.5 1.5B LLM. The generated answer is finally returned to the user as a JSON response.
+
+```mermaid
+flowchart TD
+    A[User] -->|HTTP POST /ask| B[FastAPI REST API]
+    B --> C[User Question]
+
+    C --> D[Retriever]
+    D --> E[Embedding Model<br/>nomic-embed-text]
+    E --> F[Query Embedding]
+
+    F --> G[ChromaDB<br/>Vector Database]
+    G --> H[Top-K Relevant<br/>Document Chunks]
+
+    C --> I[Prompt Builder]
+    H --> I
+
+    I --> J[Qwen 2.5 1.5B<br/>LLM]
+    J --> K[Generated Answer]
+
+    K --> L[FastAPI JSON Response]
+    L --> A
+```
 
 ---
 
