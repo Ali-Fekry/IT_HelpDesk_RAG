@@ -1,5 +1,5 @@
 from langchain_community.document_loaders import PyPDFDirectoryLoader   #open PDFs, read every page, extract texts, create document objects
-from config import DATA_PATH
+from src.config import DATA_PATH     #path of the data defined in te config file
 
 def load_documents():
     """

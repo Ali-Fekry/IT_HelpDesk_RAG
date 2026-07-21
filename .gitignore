@@ -1,24 +1,26 @@
-# Virtual Environment
+# Virtual environment
 venv/
+.venv/
 
-# Python Cache
+# Python cache
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 
-# VS Code
-.vscode/
-
-# Chroma Database
-chroma_db/
-
-# Environment Variables
+# Environment variables and secrets
 .env
+.env.*
+
+# IDE settings
+.vscode/
+.idea/
+
+# ChromaDB generated vector database
+chroma_db/
 
 # Logs
 *.log
 
-# macOS
+# OS generated files
 .DS_Store
-
-# Windows
 Thumbs.db

@@ -1,6 +1,6 @@
-from retriever import get_retriever
-from llm import get_llm
-from prompt_builder import PROMPT_TEMPLATE
+from src.retriever import get_retriever
+from src.llm import get_llm
+from src.prompt_builder import PROMPT_TEMPLATE
 
 
 retriever = get_retriever()
