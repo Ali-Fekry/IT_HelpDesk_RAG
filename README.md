@@ -23,6 +23,68 @@ The voice interface allows the user to ask a question through a microphone and r
 
 ## 🏗️ System Architecture
 
+### Full Pipeline
+
+The project contains two main communication paths:
+
+```text
+                         IT Help Desk Assistant
+                                  │
+                    ┌─────────────┴─────────────┐
+                    │                           │
+                 REST API                   WebSocket
+                  /ask                      /ws/voice
+                    │                           │
+              Text Question              ┌──────┴──────┐
+                                         │             │
+                                    Text Input    Voice Input
+                                                       │
+                                                 Audio Bytes
+                                                       │
+                                              Faster-Whisper
+                                                       │
+                                                       ▼
+                                                Question Text
+                                                       │
+                    ┌──────────────────────────────────┘
+                    │
+                    ▼
+              RAG Retrieval
+                    │
+                    ▼
+               ChromaDB
+                    │
+                    ▼
+             Relevant Chunks
+                    │
+                    ▼
+             Prompt Construction
+                    │
+                    ▼
+             Qwen 2.5 1.5B
+                    │
+                    ▼
+             Generated Response
+                    │
+              ┌─────┴─────┐
+              │           │
+          Text Buffer   Piper TTS
+              │           │
+              │       PCM Audio
+              │           │
+              └─────┬─────┘
+                    │
+                    ▼
+              Browser Frontend
+                    │
+             ┌──────┴──────┐
+             │             │
+        Real-Time Text   Voice Audio
+
+```
+
+---
+
 ### Text / REST Pipeline
 
 ```text
