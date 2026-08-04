@@ -18,8 +18,11 @@ __pycache__/
 # ChromaDB generated vector database
 chroma_db/
 
+# Local AI models
+models/
+
 # Logs
-*.log
+*.loggit status
 
 # OS generated files
 .DS_Store

@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>
+        IT Help Desk Voice Assistant
+    </title>
+
+    <style>
+
+        body 
+        {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+
+        .container 
+        {
+            background-color: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 
+        {
+            margin-top: 0;
+        }
+
+        textarea 
+        {
+            width: 100%;
+            height: 100px;
+            padding: 10px;
+            font-size: 16px;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+
+        button 
+        {
+            margin-top: 15px;
+            padding: 12px 25px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        #recordButton 
+        {
+            margin-left: 10px;
+        }
+
+        #status 
+        {
+            margin-top: 20px;
+            font-weight: bold;
+        }
+
+        #response 
+        {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f0f0f0;
+            min-height: 100px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>
+            IT Help Desk Voice Assistant
+        </h1>
+
+        <p>
+            Ask a question and receive a streamed
+            text and voice response.
+        </p>
+
+        <!-- TEXT INPUT -->
+        <textarea
+            id="question"
+            placeholder="Enter your IT question here..."
+        ></textarea>
+        <br>
+
+        <!-- TEXT QUESTION BUTTON -->
+        <button onclick="sendQuestion()"> Send Question </button>
+        
+        <!-- VOICE RECORDING BUTTON -->
+        <button id="recordButton" onclick="toggleRecording()"> 🎤 Start Recording </button>
+
+        <!-- STATUS -->
+        <div id="status"> Status: Disconnected </div>
+        <h3> Response:</h3>
+        <div id="response"></div>
+    </div>
+
+    <script>
+
+        //---------------------------
+        // GLOBAL VARIABLES
+        //---------------------------
+        let websocket;
+        // Web Audio API AudioContext
+        let audioContext;
+        // Queue containing received PCM audio chunks
+        let audioQueue = [];
+        // Indicates whether an audio chunk is currently playing
+        let isPlaying = false;
+        // Indicates whether the server has completed the response
+        let responseFinished = false;
+
+        //-----------------------------
+        // WORD-BY-WORD TEXT VARIABLES
+        //-----------------------------
+        // Stores incoming text from the server
+        let textBuffer = "";
+        // Stores complete words waiting to be displayed
+        let wordQueue = [];
+        // Indicates whether the word display loop is running
+        let isDisplayingWords = false;
+
+        // WORD DISPLAY SPEED
+        const WORD_DISPLAY_DELAY = 350;
+
+        // -----------------------------
+        // VOICE RECORDING VARIABLES
+        // -----------------------------
+        // MediaRecorder object
+        let mediaRecorder = null;
+        // Stores recorded audio chunks
+        let recordedAudioChunks = [];
+        // Indicates whether the browser is currently recording
+        let isRecording = false;
+
+        // -----------------------------
+        // INITIALIZE AUDIO
+        // -----------------------------
+        function initializeAudio() 
+        {
+            // Create AudioContext only once
+            if (!audioContext) 
+            {
+                audioContext =new (window.AudioContext || window.webkitAudioContext)();
+            }
+
+            // Resume AudioContext if browser suspended it
+            if (audioContext.state === "suspended") 
+            {
+                audioContext.resume();
+            }
+        }
+
+        // -----------------------------
+        // PREPARE FOR NEW QUESTION
+        // This function is used by BOTH:
+        // 1. Text questions
+        // 2. Voice questions
+        // This prevents the two input methods from having different reset behavior.
+        // -----------------------------
+        function prepareForNewQuestion() 
+        {
+            // INITIALIZE AUDIO
+            initializeAudio();
+
+            // CLEAR PREVIOUS RESPONSE
+            document.getElementById("response").innerText = "";
+            
+            // CLEAR OLD AUDIO
+            audioQueue = [];
+
+            // RESET AUDIO STATE
+            isPlaying = false;
+
+            // RESET RESPONSE STATE
+            responseFinished = false;
+
+            // RESET TEXT STATE
+            textBuffer = "";
+            wordQueue = [];
+            isDisplayingWords = false;
+
+            // UPDATE STATUS
+            document.getElementById("status").innerText = "Status: Processing...";
+        }
+
+        // CONNECT TO WEBSOCKET
+        function connectWebSocket() 
+        {
+            websocket = new WebSocket("ws://" + window.location.host + "/ws/voice");
+
+            // Receive binary messages as ArrayBuffer
+            websocket.binaryType = "arraybuffer";
+           
+            // CONNECTION OPENED
+            websocket.onopen = function(){document.getElementById("status").innerText = "Status: Connected";};
+            
+            // MESSAGE RECEIVED
+            websocket.onmessage = function(event) 
+            {
+                // HANDLE TEXT MESSAGE
+                if (typeof event.data === "string") 
+                {
+                    // RESPONSE END SIGNAL
+                    if (event.data === "[RESPONSE_END]") 
+                    {
+                        responseFinished = true;
+
+                        // DISPLAY REMAINING WORD
+                        if (textBuffer.trim() !== "") 
+                        {
+                            wordQueue.push(textBuffer.trim());
+                            textBuffer = "";
+                        }
+
+                        // START WORD DISPLAY
+                        if (!isDisplayingWords && wordQueue.length > 0) 
+                        {
+                            displayNextWord();
+                        }
+
+                        document.getElementById("status").innerText = "Status: Response completed";
+                        checkPlaybackFinished();
+                        return;
+                    }
+           
+                    // NORMAL TEXT MESSAGE
+                    textBuffer += event.data;
+                    
+                    // EXTRACT COMPLETE WORDS
+                    const words = textBuffer.split(/\s+/);
+
+                    // Keep incomplete final word
+                    textBuffer = words.pop();
+
+                    // Add complete words to queue
+                    wordQueue.push(...words);
+
+                    // Start word display
+                    if (!isDisplayingWords) 
+                    {
+                        displayNextWord();
+                    }
+                }
+
+                // HANDLE BINARY AUDIO MESSAGE
+                else 
+                {
+                    // MAKE SURE AUDIO CONTEXT IS READY
+                    initializeAudio();
+
+                    // CONVERT ARRAYBUFFER TO INT16 PCM
+                    const pcmSamples = new Int16Array(event.data);
+
+                    // ADD AUDIO TO QUEUE
+                    audioQueue.push(pcmSamples);
+                    document.getElementById("status").innerText = "Status: Receiving and playing audio...";
+
+                    // START PLAYBACK
+                    if (!isPlaying) 
+                    {
+                        playNextAudioChunk();
+                    }
+                }
+            };
+
+            // CONNECTION CLOSED
+            websocket.onclose = function() 
+            {
+                document.getElementById("status").innerText = "Status: Disconnected";
+            };
+
+            // WEBSOCKET ERROR
+            websocket.onerror = function() 
+            {
+                document.getElementById("status").innerText = "Status: WebSocket error";
+            };
+        }
+        
+        // SEND TEXT QUESTION
+        function sendQuestion() 
+        {
+            // GET QUESTION
+            const question = document.getElementById("question").value;
+
+            // VALIDATE QUESTION
+            if (!question.trim()) 
+            {
+                alert("Please enter a question.");
+                return;
+            }
+
+            // PREPARE FOR NEW QUESTION
+            prepareForNewQuestion();
+            
+            // CONNECT IF NEEDED
+            if (!websocket || websocket.readyState !== WebSocket.OPEN) 
+            {
+                connectWebSocket();
+
+                // WAIT FOR CONNECTION
+                websocket.onopen = function() 
+                {
+                    document.getElementById("status").innerText = "Status: Connected";
+
+                    // Send question
+                    websocket.send(question);
+                };
+            }
+            else 
+            {
+                // WebSocket already connected
+                websocket.send(question);
+            }
+        }
+
+        // START / STOP RECORDING
+        async function toggleRecording() 
+        {
+            if (!isRecording) 
+            {
+                await startRecording();
+            }
+            else 
+            {
+                stopRecording();
+            }
+        }
+
+        // START RECORDING
+        async function startRecording() 
+        {
+            try 
+            {
+                // INITIALIZE AUDIO
+                // This is important for the first voice question.
+                initializeAudio();
+
+                // REQUEST MICROPHONE PERMISSION
+                const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+            
+                // CREATE MEDIA RECORDER
+                mediaRecorder = new MediaRecorder(stream);
+
+                // Clear previous recording
+                recordedAudioChunks = [];
+
+                // RECEIVE AUDIO DATA
+                mediaRecorder.ondataavailable = function(event) 
+                {
+                    if (event.data.size > 0) 
+                    {
+                       recordedAudioChunks.push(event.data);
+                    }
+                };
+
+                // RECORDING FINISHED
+                mediaRecorder.onstop = async function() 
+                {
+                    // CREATE AUDIO BLOB
+                    const audioBlob = new Blob(recordedAudioChunks,{type: mediaRecorder.mimeType});
+                    console.log("Recorded audio type:",audioBlob.type);
+                    console.log("Recorded audio size:",audioBlob.size,"bytes");
+
+                    // STOP MICROPHONE
+                    stream.getTracks().forEach(track => track.stop());
+
+                    // SEND AUDIO TO BACKEND
+                    await sendRecordedAudio(audioBlob);
+                };
+                
+                // START RECORDING
+                mediaRecorder.start();
+
+                // Update recording state
+                isRecording = true;
+
+                // Update button
+                document.getElementById("recordButton").innerText = "⏹ Stop Recording";
+
+                // Update status
+                document.getElementById("status").innerText = "Status: Recording...";
+                console.log("Recording started.");
+            }
+
+            catch (error) 
+            {
+                console.error("Microphone error:", error);
+                alert("Could not access microphone.");
+            }
+        }
+
+        // STOP RECORDING
+        function stopRecording() 
+        {
+            if (mediaRecorder && mediaRecorder.state === "recording") 
+            {
+                mediaRecorder.stop();
+            }
+
+            // Update recording state
+            isRecording = false;
+
+            // Reset button
+            document.getElementById("recordButton").innerText = "🎤 Start Recording";
+
+            // Update status
+            document.getElementById("status").innerText = "Status: Processing recorded audio...";
+        }
+
+        // SEND RECORDED AUDIO
+        async function sendRecordedAudio(audioBlob) 
+        {
+            // PREPARE FOR NEW QUESTION
+            prepareForNewQuestion();
+            
+            // MAKE SURE WEBSOCKET IS CONNECTED
+            if (!websocket || websocket.readyState !== WebSocket.OPEN) 
+            {
+                // CONNECT WEBSOCKET
+                connectWebSocket();
+                
+                // WAIT FOR CONNECTION
+                await new Promise
+                (
+                    resolve => 
+                    {
+                        websocket.onopen = function() 
+                        {
+                            document.getElementById("status").innerText = "Status: Connected"; resolve();
+                        };
+                    }
+                );
+            }
+
+            // SEND RECORDED AUDIO
+            websocket.send(await audioBlob.arrayBuffer());
+            console.log("Recorded audio sent to server.");
+
+            // UPDATE STATUS
+            document.getElementById("status").innerText = "Status: Audio sent for transcription...";
+        }
+        
+        // DISPLAY NEXT WORD
+        function displayNextWord() 
+        {
+            // CHECK QUEUE
+            if (wordQueue.length === 0) 
+            {
+                isDisplayingWords = false;
+                return;
+            }
+            
+            // MARK DISPLAY ACTIVE
+            isDisplayingWords = true;
+            
+            // GET NEXT WORD
+            const word = wordQueue.shift();
+            
+            // GET RESPONSE ELEMENT
+            const responseElement = document.getElementById("response");
+            
+            // ADD SPACE
+            if (responseElement.innerText.length > 0) 
+            {
+                responseElement.innerText += " ";
+            }
+            
+            // DISPLAY WORD
+            responseElement.innerText += word;
+            
+            // DISPLAY NEXT WORD
+            setTimeout(displayNextWord, WORD_DISPLAY_DELAY);
+        }
+        
+        // PLAY NEXT AUDIO CHUNK
+        function playNextAudioChunk() 
+        {
+            // CHECK QUEUE
+            if (audioQueue.length === 0) 
+            {
+                isPlaying = false;
+                checkPlaybackFinished();
+                return;
+            }
+            
+            // MARK AUDIO AS PLAYING
+            isPlaying = true;
+            
+            // GET NEXT PCM CHUNK
+            const pcmSamples = audioQueue.shift();
+            
+            // CONVERT INT16 -> FLOAT32
+            const floatSamples = new Float32Array(pcmSamples.length);
+            for (let i = 0;i < pcmSamples.length;i++) 
+            {
+                floatSamples[i] = pcmSamples[i] / 32768.0;
+            }
+            
+            // CREATE AUDIO BUFFER
+            const audioBuffer = audioContext.createBuffer(1, floatSamples.length, 22050);
+            
+            // COPY PCM DATA
+            audioBuffer.getChannelData(0).set(floatSamples);
+            
+            // CREATE AUDIO SOURCE
+            const source = audioContext.createBufferSource();
+
+            // Attach buffer
+            source.buffer = audioBuffer;
+
+            // Connect to speakers
+            source.connect(audioContext.destination);
+            
+            // PLAY NEXT CHUNK
+            source.onended = function() 
+            {
+                playNextAudioChunk();
+            };
+            
+            // START AUDIO
+            source.start();
+        }
+        
+        // CHECK WHETHER EVERYTHING IS FINISHED
+        function checkPlaybackFinished() 
+        {
+            if (responseFinished && audioQueue.length === 0 && !isPlaying) 
+            {
+                document.getElementById("status").innerText = "Status: Response and audio completed";
+            }
+        }
+    </script>
+</body>
+</html>

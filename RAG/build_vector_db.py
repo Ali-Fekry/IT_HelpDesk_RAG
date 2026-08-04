@@ -1,6 +1,6 @@
-from src.loader import load_documents #Import the function responsible for loading all PDF documents
-from src.chunker import split_documents #Import the function that splits large documents into smaller chunks
-from src.vector_store import create_vector_store # Import the function that creates the Chroma vector database and stores all document embeddings
+from RAG.loader import load_documents #Import the function responsible for loading all PDF documents
+from RAG.chunker import split_documents #Import the function that splits large documents into smaller chunks
+from RAG.vector_store import create_vector_store # Import the function that creates the Chroma vector database and stores all document embeddings
 
 print("=" * 60)
 print("Loading documents...")

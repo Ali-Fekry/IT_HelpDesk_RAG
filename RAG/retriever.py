@@ -1,6 +1,6 @@
 from langchain_community.vectorstores import Chroma #Import the Chroma vector database class from LangChain.
 from src.config import TOP_K, CHROMA_PATH
-from src.embeddings import get_embedding_function
+from RAG.embeddings import get_embedding_function
 
 ##CHROMA_PATH = "chroma_db"
 

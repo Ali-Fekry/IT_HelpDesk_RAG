@@ -1,5 +1,5 @@
 from langchain_community.vectorstores import Chroma #Import the Chroma vector database from LangChain that is responsible for storing document embeddings (vectors)
-from src.embeddings import get_embedding_function #Import the function that creates and returns our embedding model.
+from RAG.embeddings import get_embedding_function #Import the function that creates and returns our embedding model.
 from src.config import CHROMA_PATH #defined data path in the config file
 
 

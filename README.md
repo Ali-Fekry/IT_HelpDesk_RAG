@@ -1,60 +1,113 @@
 # 🤖 IT Help Desk RAG Assistant
 
-A Retrieval-Augmented Generation (RAG) based IT Help Desk Assistant that uses company IT knowledge base documents to retrieve relevant information and generate accurate answers to user questions.
-
-The system combines document processing, text embeddings, vector search, and a locally hosted Large Language Model (LLM). The RAG pipeline is exposed as a REST API using FastAPI, allowing external applications to communicate with the assistant through HTTP requests.
+A Retrieval-Augmented Generation (RAG) based IT Help Desk Assistant that combines document retrieval, semantic search, a locally hosted LLM, speech-to-text, text-to-speech, FastAPI, WebSockets, and a browser-based voice interface.
 
 ---
 
 ## 📌 Project Overview
 
-The system is designed to answer IT support questions based on a collection of internal IT knowledge base documents stored as PDF files.
+The system is designed to answer IT support questions using a collection of IT knowledge base documents stored as PDF files.
 
-Instead of relying only on the LLM's pre-trained knowledge, the system retrieves relevant information from the organization's knowledge base and provides it to the LLM as context before generating the final response.
+Instead of relying only on the LLM's pre-trained knowledge, the system retrieves relevant information from the knowledge base and provides it to the LLM as context before generating the final response.
 
-This helps reduce hallucinations and allows the assistant to answer questions using organization-specific IT documentation.
+This helps ground the generated answers in the available documentation and reduce hallucinations.
+
+The project supports both:
+
+- Text-based questions
+- Voice-based questions
+
+The voice interface allows the user to ask a question through a microphone and receive both streamed speech and progressively displayed text in the browser.
 
 ---
 
 ## 🏗️ System Architecture
 
-The system follows a Retrieval-Augmented Generation (RAG) architecture exposed through a FastAPI REST API.
+### Text / REST Pipeline
 
-When a user submits a question, the system converts the question into an embedding and performs a semantic similarity search against the document embeddings stored in ChromaDB. The retrieved Top-K document chunks are then combined with the original question to build a prompt for the Qwen 2.5 1.5B LLM. The generated answer is finally returned to the user as a JSON response.
+```text
+User Question
+     │
+     ▼
+FastAPI REST API
+     │
+     ▼
+Embedding Model
+(nomic-embed-text)
+     │
+     ▼
+ChromaDB
+     │
+     ▼
+Top-K Relevant Chunks
+     │
+     ▼
+Prompt Construction
+     │
+     ▼
+Qwen 2.5 1.5B
+(Ollama)
+     │
+     ▼
+Generated Answer
+     │
+     ▼
+JSON Response
+```
 
-```mermaid
-flowchart TD
-    A[User] -->|HTTP POST /ask| B[FastAPI REST API]
-    B --> C[User Question]
+### Voice / WebSocket Pipeline
 
-    C --> D[Retriever]
-    D --> E[Embedding Model<br/>nomic-embed-text]
-    E --> F[Query Embedding]
-
-    F --> G[ChromaDB<br/>Vector Database]
-    G --> H[Top-K Relevant<br/>Document Chunks]
-
-    C --> I[Prompt Builder]
-    H --> I
-
-    I --> J[Qwen 2.5 1.5B<br/>LLM]
-    J --> K[Generated Answer]
-
-    K --> L[FastAPI JSON Response]
-    L --> A
+```text
+Microphone
+     │
+     ▼
+Browser MediaRecorder
+     │
+     ▼
+WebSocket
+     │
+     ▼
+FastAPI Backend
+     │
+     ▼
+Faster-Whisper
+     │
+     ▼
+Question Text
+     │
+     ▼
+RAG Retrieval
+     │
+     ▼
+Qwen 2.5 1.5B
+     │
+     ▼
+Complete Sentence
+     │
+     ▼
+Piper TTS
+     │
+     ▼
+PCM Audio Chunks
+     │
+     ▼
+WebSocket
+     │
+     ▼
+Browser Audio Playback
 ```
 
 ---
 
-## 🔄 RAG Pipeline
+# 🔄 RAG Pipeline
 
-The project follows these main steps:
+The RAG pipeline consists of the following stages.
 
-### 1. Document Loading
+## 1. Document Loading
 
 The system loads IT knowledge base documents stored as PDF files.
 
-Example documents include:
+Example knowledge base topics include:
 
 - Windows Password Reset
 - VPN Setup and Troubleshooting
@@ -66,77 +119,76 @@ Example documents include:
 - Software Installation Policy
 - Email Security and Phishing
 - BitLocker Recovery Guide
-- Company IT Policies
+- IT Policies
 - IT FAQ
 
-The PDF files are loaded and converted into LangChain document objects.
+The PDF documents are loaded and converted into LangChain document objects.
 
 ---
 
-### 2. Document Chunking
+## 2. Document Chunking
 
 Large documents are divided into smaller chunks using:
 
 `RecursiveCharacterTextSplitter`
 
-The chunk size and overlap are configured in the configuration file.
+The chunk size and overlap are controlled through the project's configuration.
 
-This allows the retrieval system to search for smaller and more relevant sections of documents instead of searching entire documents.
+Chunking allows the retrieval system to search smaller sections of documents instead of entire documents.
 
 ---
 
-### 3. Text Embeddings
+## 3. Text Embeddings
 
-Each document chunk is converted into a numerical vector representation using an embedding model.
-
-The project uses:
+Each document chunk is converted into a numerical vector representation using:
 
 `nomic-embed-text`
 
-The same embedding model is used to convert user questions into vectors during retrieval.
+The same embedding model is used to convert user questions into vector representations during retrieval.
 
 This allows the system to perform semantic similarity search.
 
 ---
 
-### 4. Vector Database
+## 4. Vector Database
 
 The generated embeddings are stored in:
 
 `ChromaDB`
 
-ChromaDB is used as the vector database for storing and searching document embeddings.
+ChromaDB is used to store and search the vector representations of the knowledge base chunks.
 
-When a user asks a question, the system compares the question embedding with the stored document embeddings and identifies the most semantically relevant chunks.
+When a user asks a question, the question is converted into an embedding and compared against the stored document embeddings.
 
 ---
 
-### 5. Top-K Retrieval
+## 5. Top-K Retrieval
 
-The retriever returns the top K most relevant document chunks.
+The retriever returns the most relevant document chunks based on semantic similarity.
 
-The value of K is configured using:
+The number of retrieved chunks is controlled through:
 
 `TOP_K`
 
-The value is selected to balance retrieval quality and the amount of context provided to the LLM.
+The retrieved chunks are then provided to the LLM as context.
 
 ---
 
-### 6. Prompt Construction
+## 6. Prompt Construction
 
 The retrieved document chunks are combined into a context.
 
-The system then constructs a prompt containing:
+The final prompt contains:
 
 - Retrieved context
 - User question
+- Instructions for the LLM
 
-The prompt instructs the LLM to generate an answer based on the retrieved knowledge base information.
+The prompt instructs the model to answer using the provided knowledge base information and avoid making up information.
 
 ---
 
-### 7. LLM Response Generation
+## 7. Local LLM Generation
 
 The project uses:
 
@@ -150,19 +202,236 @@ The LLM receives the user's question together with the retrieved context and gen
 
 ---
 
-## 🚀 REST API
+# 🎤 Voice Pipeline
 
-The RAG pipeline is exposed as a REST API using:
+The project also supports voice-based interaction.
+
+The complete voice flow is:
+
+```text
+Microphone
+    │
+    ▼
+Browser MediaRecorder
+    │
+    ▼
+WebSocket
+    │
+    ▼
+FastAPI Backend
+    │
+    ▼
+Faster-Whisper
+    │
+    ▼
+Question Text
+    │
+    ▼
+RAG Pipeline
+    │
+    ▼
+Qwen 2.5 1.5B
+    │
+    ▼
+Generated Answer
+    │
+    ▼
+Sentence Detection
+    │
+    ▼
+Piper TTS
+    │
+    ▼
+PCM Audio Chunks
+    │
+    ▼
+WebSocket
+    │
+    ▼
+Browser
+```
+
+## Speech-to-Text (STT)
+
+Voice questions are converted into text using:
+
+**Faster-Whisper**
+
+The current implementation loads the Whisper model locally and uses it to transcribe the recorded audio.
+
+The transcription is then passed into the same RAG pipeline used for normal text questions.
+
+Therefore, both input methods eventually become a common question string before retrieval:
+
+```text
+Text Input ───────────────┐
+                          │
+                          ▼
+                     Question Text
+                          │
+Voice Input → Whisper ────┘
+                          │
+                          ▼
+                     RAG Pipeline
+```
+
+---
+
+# 🔊 Text-to-Speech (TTS)
+
+Generated answers can be converted into speech using:
+
+**Piper TTS**
+
+The project uses an English Piper voice model:
+
+`en_US-lessac-medium.onnx`
+
+Piper generates raw PCM audio. The backend divides the generated audio into smaller chunks and streams those chunks through the WebSocket connection.
+
+The browser receives the PCM chunks and plays them using the Web Audio API.
+
+---
+
+# ⚡ Real-Time WebSocket Streaming
+
+The voice interface uses:
+
+**FastAPI WebSockets**
+
+WebSocket endpoint:
+
+```text
+/ws/voice
+```
+
+The WebSocket supports both:
+
+- Text messages
+- Binary audio messages
+
+This allows the same connection to handle text and voice questions.
+
+## Asynchronous LLM + TTS Processing
+
+The backend separates LLM generation and TTS processing using:
+
+- `asyncio`
+- `asyncio.Queue`
+- Separate LLM and TTS producer tasks
+
+The simplified flow is:
+
+```text
+LLM
+ │
+ ├── Sentence 1 ──► TTS
+ │                    │
+ │                    ├── Audio Chunk
+ │                    │
+ │                    └── Sentence Text
+ │
+ ├── Sentence 2 ──► TTS
+ │
+ └── Sentence 3 ──► TTS
+```
+
+The system does not immediately send every LLM token to the browser.
+
+Instead:
+
+1. The LLM streams tokens.
+2. Tokens are accumulated into a text buffer.
+3. Complete sentences are detected.
+4. A complete sentence is placed into the TTS queue.
+5. Piper starts generating speech.
+6. The first audio chunk is generated.
+7. The first audio chunk is sent to the browser.
+8. The corresponding sentence text is then sent.
+9. The remaining audio chunks continue streaming.
+
+This design helps keep the text response synchronized with the beginning of its corresponding voice response.
+
+---
+
+# 🌐 Browser Frontend
+
+The project includes a browser-based frontend for interacting with the assistant.
+
+The frontend provides:
+
+- Text input
+- Voice recording
+- WebSocket communication
+- Real-time response text
+- Streamed audio playback
+- Connection status
+- Recording status
+- Response completion status
+
+The frontend is implemented using:
+
+- HTML
+- CSS
+- JavaScript
+- WebSocket API
+- Web Audio API
+- MediaRecorder API
+
+The browser communicates with the backend using:
+
+```text
+ws://127.0.0.1:8000/ws/voice
+```
+
+## Text Response
+
+The frontend receives sentence text from the backend and progressively displays the response.
+
+## Audio Response
+
+The frontend receives raw PCM audio chunks and converts them into playable audio buffers using the Web Audio API.
+
+The audio is played progressively as chunks arrive.
+
+---
+
+# 🌐 Voice Interface
+
+The browser voice interface is available at:
+
+```text
+http://127.0.0.1:8000/voice
+```
+
+The interface allows the user to:
+
+1. Enter a text question or record a voice question.
+2. Send the question through the WebSocket connection.
+3. Transcribe voice input using Faster-Whisper.
+4. Retrieve relevant information from ChromaDB.
+5. Generate an answer using Qwen.
+6. Detect complete sentences.
+7. Convert sentences into speech using Piper.
+8. Stream audio chunks back to the browser.
+9. Display response text progressively.
+10. Play the generated voice response in real time.
+
+---
+
+# 🚀 REST API
+
+The RAG pipeline is also exposed through a REST API using:
 
 - FastAPI
 - Uvicorn
 - Pydantic
 
-The API allows external clients and applications to interact with the RAG assistant through HTTP requests.
+## Main Endpoint
 
-### Main Endpoint
-
-`POST /ask`
+```text
+POST /ask
+```
 
 ### Request
 
@@ -174,146 +443,138 @@ The API allows external clients and applications to interact with the RAG assist
 
 ### Response
 
-A successful request returns a JSON response containing the generated answer from the RAG pipeline.
-
-Example:
-
 ```json
 {
-  "answer": "To reset your Windows password, follow the steps provided in the company's password reset procedure..."
+  "answer": "..."
 }
 ```
 
-The response is generated by combining the user's question with relevant information retrieved from the IT knowledge base.
+The endpoint retrieves relevant knowledge base chunks, sends the retrieved context together with the question to the local Qwen model, and returns the generated answer as JSON.
 
 ---
 
-## 📖 API Documentation
+# 📖 API Documentation
 
-FastAPI automatically generates interactive API documentation using Swagger UI.
+FastAPI automatically provides interactive API documentation through Swagger UI.
 
 After starting the server, open:
 
-`http://127.0.0.1:8000/docs`
+```text
+http://127.0.0.1:8000/docs
+```
 
-The Swagger UI allows developers to:
+Swagger UI can be used to:
 
-- View available API endpoints.
-- View request and response schemas.
-- Test the API directly from the browser.
-- Send questions to the RAG assistant.
-- Inspect API responses.
+- View API endpoints
+- View request and response schemas
+- Test the `/ask` endpoint
+- Inspect API responses
 
 ---
 
-## 🛠️ Technologies Used
+# 🛠️ Technologies Used
 
-### Programming Language
+## Programming
 
 - Python
 
-### AI and RAG
+## RAG / AI
 
 - LangChain
 - Ollama
 - Qwen 2.5 1.5B
 - `nomic-embed-text`
 
-### Vector Database
+## Vector Database
 
 - ChromaDB
 
-### Backend and API
+## Speech
+
+- Faster-Whisper
+- Piper TTS
+- English `en_US-lessac-medium` voice model
+
+## Backend
 
 - FastAPI
 - Uvicorn
+- WebSockets
 - Pydantic
+- asyncio
 
-### Document Processing
+## Frontend
+
+- HTML
+- CSS
+- JavaScript
+- WebSocket API
+- Web Audio API
+- MediaRecorder API
+
+## Document Processing
 
 - PyPDF
 - RecursiveCharacterTextSplitter
 
 ---
 
-## 📂 Project Structure
+# 📂 Project Structure
 
 ```text
 IT_HelpDesk_RAG/
 │
 ├── data/
-│   ├── KB001_Windows_Password_Reset.pdf
-│   ├── KB002_VPN_Setup_and_Troubleshooting.pdf
-│   ├── KB003_Printer_Troubleshooting.pdf
-│   ├── KB004_WiFi_and_Network_Issues.pdf
-│   ├── KB005_Microsoft_Outlook_Guide.pdf
-│   ├── KB006_Microsoft_Teams_Guide.pdf
-│   ├── KB007_New_Employee_Laptop_Setup.pdf
-│   ├── KB008_Software_Installation_Policy.pdf
-│   ├── KB009_Email_Security_and_Phishing.pdf
-│   ├── KB010_BitLocker_Recovery_Guide.pdf
-│   ├── KB011_Company_IT_Policies.pdf
-│   └── KB012_IT_FAQ.pdf
+│   └── IT knowledge base PDF files
 │
 ├── src/
 │   ├── api.py
 │   ├── app.py
-│   ├── build_vector_db.py
-│   ├── chunker.py
 │   ├── config.py
-│   ├── embeddings.py
 │   ├── llm.py
-│   ├── loader.py
-│   ├── prompt_builder.py
-│   ├── retriever.py
-│   └── vector_store.py
+│   └── text_buffer.py
+│
+├── voice_services/
+│   ├── stt.py
+│   └── tts.py
+│
+├── frontend/
+│   └── voice.html
 │
 ├── .gitignore
 ├── README.md
 └── requirements.txt
 ```
 
-### Main Components
-
-| File | Description |
-|---|---|
-| `api.py` | FastAPI application that exposes the RAG pipeline through a REST API. |
-| `app.py` | Command-line application for interacting with the RAG assistant through the terminal. |
-| `build_vector_db.py` | Loads, chunks, embeds, and stores documents in ChromaDB. |
-| `chunker.py` | Splits loaded documents into smaller chunks for efficient retrieval. |
-| `config.py` | Central configuration file containing model names, chunking settings, retrieval parameters, and other project settings. |
-| `embeddings.py` | Initializes the Ollama embedding model used to generate vector representations. |
-| `llm.py` | Initializes the Qwen LLM through Ollama. |
-| `loader.py` | Loads PDF documents from the knowledge base. |
-| `prompt_builder.py` | Defines the prompt template used to combine retrieved context with the user's question. |
-| `retriever.py` | Loads the ChromaDB vector store and retrieves the most relevant document chunks. |
-| `vector_store.py` | Creates and manages the ChromaDB vector store. |
+> The exact project structure may evolve as the system is further organized.
 
 ---
 
-## ⚙️ Configuration
+# ⚙️ Configuration
 
 The project uses a centralized configuration file:
 
-`src/config.py`
+```text
+src/config.py
+```
 
-This file contains the main parameters used throughout the RAG pipeline, including:
+Important configuration parameters include:
 
 - `CHUNK_SIZE` — Controls the maximum size of each document chunk.
 - `CHUNK_OVERLAP` — Defines the amount of overlapping text between consecutive chunks.
 - `EMBEDDING_MODEL` — Specifies the Ollama embedding model.
 - `CHROMA_PATH` — Defines the location of the ChromaDB vector database.
-- `TOP_K` — Controls the number of relevant chunks retrieved from the vector database.
+- `TOP_K` — Controls the number of relevant chunks retrieved.
 - `LLM_MODEL` — Specifies the LLM used for answer generation.
-- `TEMPERATURE` — Controls the randomness of the generated responses.
+- `TEMPERATURE` — Controls the randomness of generated responses.
 
-Centralizing these settings makes the system easier to configure and maintain without modifying the core application logic.
+Centralizing configuration makes it easier to modify system parameters without changing the main application logic.
 
 ---
 
-## 📦 Installation
+# 📦 Installation
 
-### 1. Clone the Repository
+## 1. Clone the Repository
 
 ```bash
 git clone https://github.com/Ali-Fekry/IT_HelpDesk_RAG.git
@@ -325,15 +586,13 @@ Navigate to the project directory:
 cd IT_HelpDesk_RAG
 ```
 
-### 2. Create a Virtual Environment
-
-Create a Python virtual environment using:
+## 2. Create a Virtual Environment
 
 ```bash
 python -m venv venv
 ```
 
-### 3. Activate the Virtual Environment
+## 3. Activate the Virtual Environment
 
 On Windows:
 
@@ -341,11 +600,9 @@ On Windows:
 venv\Scripts\activate
 ```
 
-After activation, the terminal should display `(venv)` at the beginning of the command prompt.
+After activation, the terminal should display `(venv)`.
 
-### 4. Install Dependencies
-
-Install all required Python packages from the `requirements.txt` file:
+## 4. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
@@ -353,45 +610,35 @@ pip install -r requirements.txt
 
 ---
 
-## 🧠 Ollama Setup
+# 🧠 Ollama Setup
 
-This project uses Ollama to run the Large Language Model (LLM) and embedding model locally.
+This project uses Ollama to run the LLM and embedding model locally.
 
-Make sure Ollama is installed and running on your system.
+Make sure Ollama is installed and running.
 
-The project requires the following models:
+## LLM
 
-### LLM
-
-`qwen2.5:1.5b`
-
-The Qwen model is used to generate the final answers based on the user's question and the retrieved context.
-
-Install the model using:
+Pull the Qwen model:
 
 ```bash
 ollama pull qwen2.5:1.5b
 ```
 
-### Embedding Model
+## Embedding Model
 
-`nomic-embed-text`
-
-The embedding model is used to convert document chunks and user questions into vector representations for semantic similarity search.
-
-Install the model using:
+Pull the embedding model:
 
 ```bash
 ollama pull nomic-embed-text
 ```
 
-Verify that both models are installed using:
+Verify the installed models:
 
 ```bash
 ollama list
 ```
 
-The output should include:
+The list should include:
 
 ```text
 qwen2.5:1.5b
@@ -400,11 +647,23 @@ nomic-embed-text
 
 ---
 
-## 🗄️ Building the Vector Database
+# 🔊 Piper TTS Model
 
-Before using the RAG assistant, the knowledge base documents must be processed and stored in ChromaDB.
+The project expects the Piper English voice model at:
 
-Place the PDF knowledge base files inside:
+```text
+models/tts/en_US-lessac-medium.onnx
+```
+
+The model files are intentionally excluded from Git because model files can be large.
+
+The required Piper model should therefore be downloaded separately and placed in the expected directory.
+
+---
+
+# 🗄️ Building the Vector Database
+
+Place the IT knowledge base PDF files inside:
 
 ```text
 data/
@@ -416,50 +675,48 @@ Then run:
 python src/build_vector_db.py
 ```
 
-This process performs the following steps:
+The process:
 
-1. Loads the PDF documents from the knowledge base.
-2. Splits the documents into smaller chunks.
-3. Generates vector embeddings for each document chunk.
-4. Stores the embeddings in the ChromaDB vector database.
+1. Loads the PDF documents.
+2. Splits them into chunks.
+3. Generates embeddings.
+4. Stores the embeddings in ChromaDB.
 
-The resulting vector database is then used by the retriever during question answering.
+The generated ChromaDB directory is excluded from Git because it is a generated local artifact.
 
 ---
 
-## ▶️ Running the REST API
+# ▶️ Running the Application
 
-Start the FastAPI server from the project root directory:
+Start the FastAPI application using Uvicorn:
 
 ```bash
 uvicorn src.api:app --reload
 ```
 
-The API will be available at:
+The application will be available at:
 
-`http://127.0.0.1:8000`
-
-The `--reload` option automatically restarts the server whenever changes are detected in the source code. This option is mainly intended for development.
+```text
+http://127.0.0.1:8000
+```
 
 ---
 
-## 📖 Testing the API
+# 📖 Testing the REST API
 
-FastAPI provides an automatically generated Swagger UI for testing the REST API.
+Open:
 
-Open the following URL in your browser:
+```text
+http://127.0.0.1:8000/docs
+```
 
-`http://127.0.0.1:8000/docs`
+Use:
 
-Find the:
+```text
+POST /ask
+```
 
-`POST /ask`
-
-endpoint.
-
-Click **Try it out**.
-
-Enter a question in the request body:
+Example request:
 
 ```json
 {
@@ -467,22 +724,44 @@ Enter a question in the request body:
 }
 ```
 
-Click **Execute**.
+The RAG pipeline will:
 
-The RAG pipeline will then:
-
-1. Receive the user's question through the FastAPI REST API.
-2. Generate an embedding for the question using the embedding model.
-3. Search the ChromaDB vector database.
-4. Retrieve the Top-K most relevant document chunks.
-5. Build a prompt containing the retrieved context and the user's question.
-6. Send the prompt to the Qwen 2.5 1.5B model.
-7. Generate the final answer.
-8. Return the generated answer as a JSON response.
+1. Receive the question through FastAPI.
+2. Generate an embedding for the question.
+3. Search ChromaDB.
+4. Retrieve the Top-K relevant chunks.
+5. Build the prompt.
+6. Send the prompt to Qwen 2.5 1.5B.
+7. Generate the answer.
+8. Return the answer as JSON.
 
 ---
 
-## 💡 Example Questions
+# 🎤 Testing the Voice Assistant
+
+Open:
+
+```text
+http://127.0.0.1:8000/voice
+```
+
+Then:
+
+1. Click **Start Recording**.
+2. Ask an IT support question.
+3. Click **Stop Recording**.
+4. The browser sends the recorded audio through WebSocket.
+5. Faster-Whisper transcribes the question.
+6. The RAG pipeline retrieves relevant information.
+7. Qwen generates the answer.
+8. Piper converts the generated sentences into speech.
+9. Audio chunks are streamed back to the browser.
+10. Response text is displayed progressively.
+11. The browser plays the streamed audio.
+
+---
+
+# 💡 Example Questions
 
 The assistant can answer questions related to the available IT knowledge base, such as:
 
@@ -495,67 +774,75 @@ The assistant can answer questions related to the available IT knowledge base, s
 - How do I use Microsoft Teams?
 - How do I report a phishing email?
 - How do I set up a new employee laptop?
-- What are the company's IT policies?
+- What are the IT policies?
 
-The quality and scope of the answers depend on the information available in the knowledge base documents.
-
----
-
-## 🔒 Local AI Processing
-
-The project uses locally hosted AI models through Ollama.
-
-Both the embedding model and the Large Language Model (LLM) run locally on the user's machine. This allows the RAG pipeline to process the knowledge base and generate responses without relying on an external cloud-based LLM API.
-
-This approach provides greater control over organizational data and can be useful for internal IT support systems where sensitive documentation should remain within the local environment.
+The quality of the responses depends on the information available in the knowledge base.
 
 ---
 
-## 🎯 Project Objectives
+# 🔒 Local AI Processing
 
-The main objectives of this project are to:
+The core AI components run locally using:
 
-- Build a practical Retrieval-Augmented Generation (RAG) system.
-- Create a semantic search system for IT knowledge base documents.
-- Retrieve relevant information before generating answers.
-- Reduce the risk of LLM hallucinations by grounding responses in retrieved documentation.
-- Use locally hosted AI models through Ollama.
-- Store and search document embeddings using ChromaDB.
-- Expose the RAG pipeline as a REST API using FastAPI.
-- Validate API requests using Pydantic.
-- Provide an API that can be integrated with future frontend applications and other services.
-- Create a modular and configurable RAG architecture.
+- Ollama
+- Faster-Whisper
+- Piper
+
+The RAG pipeline therefore does not require sending the knowledge base to a cloud-based LLM API.
+
+This architecture provides greater control over the processing environment and demonstrates how locally hosted AI components can be combined into an end-to-end assistant.
 
 ---
 
-## 🔮 Future Improvements
+# 🎯 Project Objectives
 
-Potential future improvements include:
+The project aims to demonstrate how modern AI technologies can be combined to create a practical IT support assistant.
 
-- Develop a dedicated frontend chat interface.
-- Add streaming LLM responses.
-- Implement WebSocket support for real-time response streaming.
-- Add conversation history and multi-turn conversations.
-- Implement user authentication and authorization.
-- Add document upload endpoints.
-- Automatically process and index newly uploaded documents.
-- Add metadata filtering.
-- Implement hybrid search combining keyword and semantic search.
-- Add reranking models to improve retrieval quality.
-- Implement automated retrieval and answer evaluation.
-- Add unit and integration tests.
-- Containerize the application using Docker.
-- Deploy the API to a cloud environment.
-- Add monitoring and logging for production usage.
+Key objectives include:
+
+- Build a practical RAG system.
+- Process IT knowledge base documents.
+- Generate semantic embeddings.
+- Perform vector similarity search.
+- Retrieve relevant knowledge before answer generation.
+- Use a locally hosted LLM.
+- Reduce hallucinations through context grounding.
+- Expose the system through FastAPI.
+- Implement WebSocket communication.
+- Support text and voice interaction.
+- Implement local speech-to-text.
+- Implement local text-to-speech.
+- Stream audio and text responses to a browser.
+- Maintain a modular and configurable architecture.
 
 ---
 
-## 👨‍💻 Author
+# 🔮 Future Improvements
+
+Possible future improvements include:
+
+- Conversation history and multi-turn conversations.
+- User authentication and authorization.
+- Document upload and automatic indexing.
+- Metadata filtering.
+- Hybrid search.
+- Retrieval reranking.
+- Automated retrieval and answer evaluation.
+- Unit and integration testing.
+- Docker containerization.
+- Production deployment.
+- Monitoring and observability.
+
+---
+
+# 👨‍💻 Author
 
 **Ali Fekry Mohamed**
 
-Digital Transformation AI engineer
+Electronics and Communications Engineering Student
+
+Developed as part of my internship at **GB Corp — Digital Transformation AI Department**.
 
 GitHub:
 
-https://github.com/Ali-Fekry
+https://github.com/Ali-Fekry/IT_HelpDesk_RAG_Voice_Assistance
